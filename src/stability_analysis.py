@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from datetime import timedelta
 from pathlib import Path
 from typing import Optional
@@ -8,6 +9,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pyfixest as pf
+
+# Sources of market questions; all other sources are dataset questions
+MARKET_SOURCES = ["infer", "kalshi", "manifold", "metaculus", "polymarket"]
+
+# Files before July 2026 name ForecastBench's LLMs "<Base> (<variant>)" and have no
+# model run key. The key is "<base>-run-variant-01", except for these
+# (forecastbench repo, src/leaderboard/llm_identities.py)
+LEGACY_MODEL_RUN_KEYS = {
+    "GPT-4o": "gpt-4o-2024-05-13-run-variant-01",
+    "GPT-4o-2024-11-20 with web search": "gpt-4o-2024-11-20-run-variant-02",
+}
 
 
 class StabilityMetrics:
@@ -90,6 +102,47 @@ class StabilityMetrics:
         return len(full_top_k.intersection(incomplete_top_k)) / len(full_top_k)
 
 
+def get_model_name(data: dict) -> str:
+    """
+    Get a name that identifies the same model in every round, and only that model.
+
+    ForecastBench's LLMs are named by model run key and prompt variant, because their
+    names changed in July 2026. External models are named by model and organization,
+    because different organizations can use the same model name. Baselines and human
+    forecasts keep their names.
+
+    Args:
+        data: Contents of a forecast file
+
+    Returns:
+        Unique model name
+    """
+    organization = data.get("organization", "")
+    model_organization = data.get("model_organization", "")
+    model = data.get("model", "")
+
+    if organization != "ForecastBench":
+        if model_organization != organization:
+            organization = f"{organization}, {model_organization}"
+        return f"{model} ({organization})"
+
+    if model_organization == "ForecastBench":
+        return model
+
+    if data.get("model_run_key"):
+        return f"{data['model_run_key']} ({data['forecast_variant_key']})"
+
+    match = re.match(r"^(.*) \((.*)\)$", model)
+    if match is None:
+        raise ValueError(f"Unknown ForecastBench model name: {model}")
+    base, variant = match.groups()
+    if variant.endswith(" with web search"):
+        base += " with web search"
+        variant = variant.replace(" with web search", "")
+    run_key = LEGACY_MODEL_RUN_KEYS.get(base, f"{base.lower()}-run-variant-01")
+    return f"{run_key} ({variant.replace(' ', '-').lower()})"
+
+
 def parse_forecast_data(base_dir: str = ".") -> pd.DataFrame:
     """
     Read all JSON forecast files and combine into a single DataFrame.
@@ -129,9 +182,13 @@ def parse_forecast_data(base_dir: str = ".") -> pd.DataFrame:
                 with open(file_path, "r") as f:
                     data = json.load(f)
 
+                # Skip files that the ForecastBench leaderboard does not use
+                if not data.get("leaderboard_eligible", True):
+                    continue
+
                 # Extract model metadata
                 model_organization = data.get("model_organization", "")
-                model = data.get("model", "")
+                model = get_model_name(data)
 
                 # Process each forecast
                 for forecast in data.get("forecasts", []):
@@ -159,6 +216,15 @@ def parse_forecast_data(base_dir: str = ".") -> pd.DataFrame:
 
     # Create DataFrame
     df = pd.DataFrame(all_records)
+
+    # Use each model's latest organization name, because some names have changed
+    # (e.g. "Google" to "Google DeepMind")
+    df_latest = df.sort_values("forecast_due_date").drop_duplicates(
+        "model", keep="last"
+    )
+    df["model_organization"] = df["model"].map(
+        df_latest.set_index("model")["model_organization"]
+    )
     return df
 
 
@@ -198,7 +264,18 @@ def parse_question_data(base_dir: str = ".") -> pd.DataFrame:
                 }
             )
 
-    return pd.DataFrame(data)
+    # Set the columns, so that the analysis also runs without question files
+    return pd.DataFrame(
+        data,
+        columns=[
+            "id",
+            "source",
+            "forecast_due_date",
+            "question_set",
+            "freeze_datetime_value",
+            "url",
+        ],
+    )
 
 
 def process_parsed_data(
@@ -320,7 +397,7 @@ def process_parsed_data(
     # questions, separately for dataset & market questions
 
     # Add a column indicating if the question is from a "market" source
-    mask = df_forecasts["source"].isin(["infer", "manifold", "metaculus", "polymarket"])
+    mask = df_forecasts["source"].isin(MARKET_SOURCES)
     df_forecasts["market_question"] = mask
 
     # Remove non-ForecastBench models with >imputation_threshold imputed
@@ -444,9 +521,8 @@ def process_parsed_data(
 
     # Add model release dates
 
-    # Since models have various variants (e.g. "GPT-4o (zero shot)"
-    # and "GPT-4o (zero shot with freeze values)"), we first
-    # extract the base model name
+    # Since models have various variants (e.g. "o3-2025-04-16-run-variant-01
+    # (zero-shot-with-freeze-values)"), we first extract the model run key
     df_forecasts["model_suffix"] = (
         df_forecasts["model"]
         .str.extract(r"^([^(]+)\s*\(")[0]

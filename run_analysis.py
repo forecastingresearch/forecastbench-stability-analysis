@@ -61,7 +61,7 @@ def generate_leaderboard(
 # =====================================================
 
 # Date of "now" for calculating days active on ForecastBench
-REFERENCE_DATE = "2025-12-10"
+REFERENCE_DATE = "2026-12-30"
 
 # Maximum allowed fraction of imputed forecasts per model
 IMPUTATION_THRESHOLD = 0.05
@@ -178,23 +178,13 @@ def main():
     df = pd.read_csv(f"{PROCESSED_FOLDER}/processed_data.csv")
 
     # Define leaderboard configurations
+    # All of these are tournament leaderboards, because the forecast files only have LLM
+    # forecasts made with freeze values or news. These forecasts are also used to
+    # estimate question difficulty, as on the live leaderboard
     date_50d_before = (pd.to_datetime(REFERENCE_DATE) - pd.Timedelta(days=50)).strftime(
         "%Y-%m-%d"
     )
     leaderboard_config = [
-        {
-            "name": "leaderboard_50d_baseline.csv",
-            "mask": (
-                df["model"].apply(lambda x: "freeze" not in x)
-                & df["model"].apply(lambda x: "news" not in x)
-                & (df["forecast_due_date"] <= date_50d_before)
-            ),
-            "min_days_active_market": 50,
-            "min_days_active_dataset": 50,
-            "stability_analysis": True,
-            "sample_size_analysis": True,
-            "generate_trendline_graph_data": True,
-        },
         {
             "name": "leaderboard_50d_tournament.csv",
             "mask": (df["forecast_due_date"] <= date_50d_before),
@@ -202,19 +192,6 @@ def main():
             "min_days_active_dataset": 50,
             "stability_analysis": True,
             "sample_size_analysis": True,
-            "generate_trendline_graph_data": True,
-            "exclude_tournament_models_in_2FE": True,
-        },
-        {
-            "name": "leaderboard_baseline_interim.csv",
-            "mask": (
-                df["model"].apply(lambda x: "freeze" not in x)
-                & df["model"].apply(lambda x: "news" not in x)
-            ),
-            "min_days_active_market": 50,
-            "min_days_active_dataset": 7,
-            "stability_analysis": False,
-            "sample_size_analysis": False,
             "generate_trendline_graph_data": True,
         },
         {
@@ -225,7 +202,6 @@ def main():
             "stability_analysis": False,
             "sample_size_analysis": False,
             "generate_trendline_graph_data": True,
-            "exclude_tournament_models_in_2FE": True,
         },
         {
             "name": "leaderboard_tournament_all_data.csv",
@@ -235,7 +211,6 @@ def main():
             "stability_analysis": False,
             "sample_size_analysis": False,
             "generate_trendline_graph_data": True,
-            "exclude_tournament_models_in_2FE": True,
         },
     ]
 
