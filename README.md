@@ -42,7 +42,7 @@ cd forecastbench-stability-analysis
 
 2. Ensure your data structure matches the expected format:
    - Forecast JSON files in `data/raw/forecast_sets/YYYY-MM-DD/`
-   - Question JSON files in `data/raw/question_sets/`
+   - Question JSON files in `data/raw/question_sets/` (optional: only used to add question URLs and freeze values to the processed data)
    - Model release dates in `data/raw/model_release_dates.csv`
 
 ## Usage
@@ -71,7 +71,7 @@ Key parameters can be modified in `run_analysis.py`:
 
 ```python
 # Analysis parameters
-REFERENCE_DATE = "2025-09-10"           # Reference date for calculations
+REFERENCE_DATE = "2026-12-30"           # Reference date for calculations
 IMPUTATION_THRESHOLD = 0.05             # Max fraction of imputed forecasts
 MAX_MODEL_DAYS_RELEASED = 365           # Model age limit for estimation
 STABILITY_THRESHOLDS = [100, 180]       # Days active for stability analysis
@@ -142,7 +142,7 @@ data/results/
 
 ### Key Output Files
 
-- **Leaderboards**: `leaderboard_baseline.csv`, `leaderboard_proposal.csv`, etc.
+- **Leaderboards**: `leaderboard_50d_tournament.csv`, `leaderboard_tournament_interim.csv`, etc.
 - **Trend Data**: `trendline_graph_*.csv` - Performance trends over time by model category
 - **Stability Metrics**: Stability metrics at various thresholds
 - **Sample Size Analysis**: Days needed for models to reach question thresholds
@@ -207,10 +207,11 @@ Both viewers work offline and require no additional setup beyond opening the HTM
 ```
 
 ### Model Release Dates CSV
+ForecastBench's LLMs are listed by model run key. External models are not listed, because their first forecast date is used instead.
 ```csv
 model,release_date
-GPT-4o,2024-05-13
-Claude-3.5-Sonnet,2024-06-20
+gpt-4o-2024-05-13-run-variant-01,2024-05-13
+claude-3-5-sonnet-20240620-run-variant-01,2024-06-20
 ```
 
 ## Methodology 
